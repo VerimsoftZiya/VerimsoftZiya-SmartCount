@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:csv/csv.dart';
 import 'package:excel/excel.dart';
 import 'package:flutter/material.dart';
@@ -54,7 +55,7 @@ String countMode() => prefs.getString('mode') ?? 'merge'; // merge | each
 // ---------- Ağır işler (arka plan isolate'ında çalışır, ekran donmaz) ----------
 const hdr = [
   'UrunKodu', 'UrunAdi', 'Renk', 'Beden', 'Ozellik1Kod', 'Ozellik1Ad', 'Ozellik2Kod', 'Ozellik2Ad',
-  'Ozellik3Kod', 'Ozellik3Ad', 'Ozellik4Kod', 'Ozellik4Ad', 'Barkod'
+  'Ozellik3Kod', 'Ozellik3Ad', 'Ozellik4Kod', 'Ozellik4Ad', 'Barkod1', 'Barkod2', 'Barkod3', 'Barkod4'
 ];
 
 String cellStr(CellValue? v) {
@@ -83,57 +84,146 @@ List<List<String>> readTable(String path) {
       .toList();
 }
 
-/// Dosyayı veri deposuna işler. update=false: yeni yükleme, update=true: mevcut ürünleri günceller/yeni ekler.
-/// Bir barkod hiçbir zaman iki satırda tutulmaz. Döner: [okunan, eklenen, güncellenen, tekrar, hatalı, toplam]
-List<int> importJob(String src, String dst, bool update) {
-  final rows = readTable(src);
-  final map = <String, List<String>>{};
-  if (update && File(dst).existsSync()) {
-    for (final r in readTable(dst).skip(1)) {
-      if (r.length >= 13) map[r[12].trim()] = r;
+class PRow {
+  final List<String> info; // 12 alan: kod, ad, renk, beden, 4x(özellik kod+ad)
+  final List<String> bcs = [];
+  PRow(this.info);
+}
+
+String _norm(String s) => s.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+/// Dosyayı ürün (kod|renk|beden) bazında okur. Hem yeni (Barkod1..4) hem eski (tek "Barkod" kolonlu, ürün başına
+/// birden çok satır) dosyaları okur; aynı ürünün satırlarını birleştirir. Döner: (ürünler, okunan satır, geçersiz satır)
+(Map<String, PRow>, int, int) readVariants(String path) {
+  final t = readTable(path);
+  final out = <String, PRow>{};
+  if (t.isEmpty) return (out, 0, 0);
+  final h = t.first.map(_norm).toList();
+  int ix(String n) => h.indexOf(n);
+  const infoNames = [
+    'urunkodu', 'urunadi', 'renk', 'beden', 'ozellik1kod', 'ozellik1ad', 'ozellik2kod', 'ozellik2ad',
+    'ozellik3kod', 'ozellik3ad', 'ozellik4kod', 'ozellik4ad'
+  ];
+  final named = infoNames.every((n) => ix(n) >= 0);
+  final infoIdx = named ? infoNames.map(ix).toList() : List.generate(12, (i) => i);
+  final bcIdx = <int>[];
+  for (final n in ['barkod1', 'barkod2', 'barkod3', 'barkod4']) {
+    if (ix(n) >= 0) bcIdx.add(ix(n));
+  }
+  if (bcIdx.isEmpty) {
+    if (ix('barkod') >= 0) {
+      bcIdx.add(ix('barkod'));
+    } else if (!named) {
+      bcIdx.addAll([12, 13, 14, 15]);
     }
   }
-  int read = 0, added = 0, updated = 0, dup = 0, bad = 0;
-  final seen = <String>{};
-  for (final r0 in rows.skip(1)) {
-    if (r0.length < 13) {
-      bad++;
+  int rows = 0, bad = 0;
+  for (final r in t.skip(1)) {
+    String g(int i) => i < r.length ? r[i].trim() : '';
+    final info = infoIdx.map(g).toList();
+    if (info[0].isEmpty) {
+      if (r.any((c) => c.trim().isNotEmpty)) bad++;
       continue;
     }
-    final r = r0.take(13).map((e) => e.trim()).toList();
-    final bc = r[12];
-    if (bc.isEmpty) {
-      bad++;
-      continue;
+    rows++;
+    final p = out.putIfAbsent('${info[0]}|${info[2]}|${info[3]}', () => PRow(info));
+    for (final i in bcIdx) {
+      final b = g(i);
+      if (b.isNotEmpty) p.bcs.add(b);
     }
-    read++;
-    final first = seen.add(bc);
-    if (!first) {
+  }
+  return (out, rows, bad);
+}
+
+/// Dosyayı veri deposuna işler. update=false: ilk yükleme. update=true: var olan ürünleri günceller, yenileri ekler.
+/// Bir ürün satırında en fazla 4 barkod olur. Bir barkod hiçbir zaman iki ayrı ürün satırında bulunamaz.
+/// Döner: [okunan satır, eklenen, güncellenen, çakışan/tekrar barkod, geçersiz, 4'ten fazla barkod, ürün sayısı, barkod sayısı]
+List<int> importJob(String src, String dst, bool update) {
+  final (fv, rowCount, bad0) = readVariants(src);
+  int added = 0, updated = 0, dup = 0, over = 0, bad = bad0;
+  final rowsMap = <String, List<String>>{}; // ürün anahtarı -> 16 alan (12 bilgi + 4 barkod)
+  final owner = <String, String>{}; // barkod -> ürün anahtarı
+  List<String> pad(List<String> b) => [...b, ...List.filled(4 - b.length, '')];
+  if (update && File(dst).existsSync()) {
+    final (ex, _, _) = readVariants(dst);
+    ex.forEach((k, p) {
+      final b = <String>[];
+      for (final x in p.bcs) {
+        if (!owner.containsKey(x) && b.length < 4) {
+          owner[x] = k;
+          b.add(x);
+        }
+      }
+      rowsMap[k] = [...p.info, ...pad(b)];
+    });
+  }
+  for (final e in fv.entries) {
+    final key = e.key, p = e.value;
+    final seen = <String>{};
+    final ok = <String>[];
+    for (final b in p.bcs) {
+      if (!seen.add(b)) {
+        dup++; // aynı barkod dosyada tekrar ediyor
+        continue;
+      }
+      final ow = owner[b];
+      if (ow != null && ow != key) {
+        dup++; // barkod başka bir ürün satırına ait
+        continue;
+      }
+      ok.add(b);
+    }
+    final exists = rowsMap.containsKey(key);
+    if (exists && !update) {
       dup++;
-      if (!update) continue; // yeni yüklemede ilk satır geçerli
+      continue;
     }
-    if (map.containsKey(bc)) {
-      if (first) updated++;
+    if (!exists && ok.isEmpty) {
+      bad++; // geçerli hiç barkodu kalmadı
+      continue;
+    }
+    if (ok.length > 4) {
+      over += ok.length - 4;
+      ok.removeRange(4, ok.length);
+    }
+    if (exists) {
+      final old = rowsMap[key]!;
+      if (ok.isEmpty) {
+        rowsMap[key] = [...p.info, ...old.sublist(12)]; // yalnızca bilgi güncellenir, barkodlar kalır
+      } else {
+        for (final o in old.sublist(12)) {
+          if (o.isNotEmpty && owner[o] == key) owner.remove(o);
+        }
+        for (final b in ok) {
+          owner[b] = key;
+        }
+        rowsMap[key] = [...p.info, ...pad(ok)];
+      }
+      updated++;
     } else {
+      for (final b in ok) {
+        owner[b] = key;
+      }
+      rowsMap[key] = [...p.info, ...pad(ok)];
       added++;
     }
-    map[bc] = r;
   }
-  File(dst).writeAsStringSync(const ListToCsvConverter(fieldDelimiter: ';').convert([hdr, ...map.values]));
-  return [read, added, updated, dup, bad, map.length];
+  File(dst).writeAsStringSync(const ListToCsvConverter(fieldDelimiter: ';').convert([hdr, ...rowsMap.values]));
+  return [rowCount, added, updated, dup, bad, over, rowsMap.length, owner.length];
 }
 
 Map<String, V> loadMap(String path) {
   final out = <String, V>{};
   if (!File(path).existsSync()) return out;
-  final variants = <String, V>{};
-  for (final r in readTable(path).skip(1)) {
-    if (r.length < 13) continue;
-    final s = r.map((e) => e.trim()).toList();
-    final v = variants.putIfAbsent('${s[0]}|${s[2]}|${s[3]}', () => V(s[0], s[1], s[2], s[3], s.sublist(4, 12)));
-    if (s[12].isNotEmpty) {
-      v.bc.add(s[12]);
-      out[s[12]] = v;
+  final (fv, _, _) = readVariants(path);
+  for (final p in fv.values) {
+    final i = p.info;
+    final v = V(i[0], i[1], i[2], i[3], i.sublist(4, 12));
+    for (final b in p.bcs) {
+      if (!out.containsKey(b)) {
+        out[b] = v;
+        v.bc.add(b);
+      }
     }
   }
   return out;
@@ -147,6 +237,19 @@ Future<Map<String, V>> loadDataAsync() {
 Future<List<int>> importAsync(String src, bool update) {
   final d = dataPath;
   return Isolate.run(() => importJob(src, d, update));
+}
+
+final AudioPlayer _okPlayer = AudioPlayer();
+final AudioPlayer _errPlayer = AudioPlayer();
+
+/// Okutma sesleri: ok=true onay sesi, ok=false hata sesi. Ayarlardan kapatılabilir.
+Future<void> beep(bool ok) async {
+  if (!(prefs.getBool('sound') ?? true)) return;
+  try {
+    final p = ok ? _okPlayer : _errPlayer;
+    await p.stop();
+    await p.play(AssetSource(ok ? 'ok.wav' : 'error.wav'));
+  } catch (_) {}
 }
 
 Future<String> ask(BuildContext context, String title, String hint) async {
@@ -252,7 +355,7 @@ class _HomeState extends State<Home> {
                   alignment: Alignment.centerRight,
                   child: IconButton(icon: const Icon(Icons.settings, color: Colors.white, size: 30), tooltip: 'Ayarlar', onPressed: openSettings)),
               const SizedBox(height: 8),
-              Center(child: Image.asset('assets/logo.png', height: 150)),
+              Center(child: Image.asset('assets/logo_mark.png', height: 170)),
               const SizedBox(height: 8),
               const Text(appName, textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 28, fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
@@ -382,7 +485,7 @@ class _CountPageState extends State<CountPage> {
     setState(() {});
   }
 
-  Future<void> scan(String raw) async {
+  Future<void> scan(String raw, {bool cam = false}) async {
     final bc = raw.trim();
     scanC.clear();
     if (kb) {
@@ -402,7 +505,8 @@ class _CountPageState extends State<CountPage> {
       fb = each ? '$bc  →  +1  (${lines.where((x) => x.bc == bc).length} satır)' : '$bc  →  1 adet';
       await save();
       setState(() {});
-      if (l.undef && !known) {
+      beep(!l.undef);
+      if (l.undef && !known && !cam) {
         await showDialog(
             context: context,
             barrierDismissible: false,
@@ -425,11 +529,13 @@ class _CountPageState extends State<CountPage> {
     } else if (each) {
       lines.removeAt(i);
       fb = '$bc  →  -1';
+      beep(true);
     } else {
       final n = lines[i].q + (add ? 1 : -1);
       if (n < 0) return snack('Miktar 0\'ın altına inemez');
       lines[i].q = n;
       fb = '$bc  →  $n adet';
+      beep(!lines[i].undef);
     }
     HapticFeedback.lightImpact();
     await save();
@@ -450,11 +556,67 @@ class _CountPageState extends State<CountPage> {
         MaterialPageRoute(
             builder: (_) => ScanPage(
                 title: 'Ürün barkodlarını okutun',
-                onCode: scan,
+                onCode: (c) => scan(c, cam: true),
+                lookup: (c) {
+                  final v = byBarcode[c];
+                  return v == null ? null : '${v.name} ${v.color} ${v.size}'.trim();
+                },
                 isAdd: () => add,
                 feedback: () =>
                     'Depo $dep  •  Lokasyon: $loc  •  ${add ? "EKLE" : "ÇIKAR"}\n$fb')));
     setState(() {});
+    scanF.requestFocus();
+  }
+
+  Future<void> showInfo(L l) async {
+    final v = byBarcode[l.bc];
+    final a = v?.a ?? List.filled(8, '');
+    String at(int i) {
+      final c = a[i * 2], n = a[i * 2 + 1];
+      if (c.isEmpty && n.isEmpty) return '';
+      return n.isEmpty ? c : (c.isEmpty ? n : '$c - $n');
+    }
+
+    Widget row(String k, String val) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 108, child: Text(k, style: const TextStyle(color: Colors.black54, fontSize: 13))),
+            Expanded(child: Text(val.isEmpty ? '-' : val, style: const TextStyle(fontWeight: FontWeight.w600))),
+          ]),
+        );
+    final act = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              title: Row(children: [
+                IconButton(icon: const Icon(Icons.arrow_back), tooltip: 'Geri', onPressed: () => Navigator.pop(ctx)),
+                const Expanded(child: Text('Ürün Bilgisi')),
+              ]),
+              content: SingleChildScrollView(
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (v == null)
+                  const Padding(
+                      padding: EdgeInsets.only(bottom: 6),
+                      child: Text('TANIMSIZ BARKOD', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold))),
+                row('Okutulan barkod', l.bc),
+                row('Ürün kodu', v?.code ?? ''),
+                row('Ürün adı', v?.name ?? ''),
+                row('Renk', v?.color ?? ''),
+                row('Beden', v?.size ?? ''),
+                row('Özellik 1', at(0)),
+                row('Özellik 2', at(1)),
+                row('Özellik 3', at(2)),
+                row('Özellik 4', at(3)),
+                row('Tanımlı barkodlar', v == null ? '' : v.bc.join('\n')),
+                row('Depo', l.dep),
+                row('Lokasyon', l.loc),
+                row('Miktar', '${l.q}'),
+              ])),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Geri')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, 'edit'), child: const Text('Miktarı Düzenle')),
+              ],
+            ));
+    if (act == 'edit') await editQty(l);
     scanF.requestFocus();
   }
 
@@ -663,7 +825,7 @@ class _CountPageState extends State<CountPage> {
               final v = byBarcode[l.bc];
               final c = l.undef ? Colors.red.shade900 : Colors.black87;
               return InkWell(
-                onTap: () => editQty(l),
+                onTap: () => showInfo(l),
                 child: Container(
                   color: l.undef ? const Color(0xFFFFC7CE) : (i.isEven ? const Color(0xFFE6F7F7) : Colors.white),
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

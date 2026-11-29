@@ -3,23 +3,27 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'main.dart';
 
+const aqua = Color(0xFF2DE0E0);
+
 /// Kamerayla barkod okur.
 /// onCode == null : tek okuma, ilk barkodu döndürüp kapanır (lokasyon için)
 /// onCode != null : ürün okutma. Otomatik açıkken kameranın gördüğü her barkod sayılır,
 ///                  kapalıyken her barkod için ortadaki +/- düğmesine basılır.
+/// lookup: barkoda tanımlı ürün adını döndürür; null ise barkod tanımsızdır.
 class ScanPage extends StatefulWidget {
   final String title;
   final Future<void> Function(String)? onCode;
   final String Function()? feedback;
   final bool Function()? isAdd;
-  const ScanPage({super.key, required this.title, this.onCode, this.feedback, this.isAdd});
+  final String? Function(String)? lookup;
+  const ScanPage({super.key, required this.title, this.onCode, this.feedback, this.isAdd, this.lookup});
   @override
   State<ScanPage> createState() => _ScanPageState();
 }
 
 class _ScanPageState extends State<ScanPage> {
   final ctrl = MobileScannerController(detectionSpeed: DetectionSpeed.normal);
-  String? lastCode, current;
+  String? lastCode, current, shown;
   DateTime lastSeen = DateTime(2000);
   bool busy = false;
   bool auto = prefs.getBool('auto') ?? false;
@@ -63,6 +67,7 @@ class _ScanPageState extends State<ScanPage> {
     // Otomatik: sabit duran barkod tekrar sayılmaz; 1.5 sn görünmeyip tekrar gelirse sayılır
     if (same || busy) return;
     busy = true;
+    shown = code;
     await widget.onCode!(code);
     if (mounted) setState(() {});
     busy = false;
@@ -73,10 +78,28 @@ class _ScanPageState extends State<ScanPage> {
     final c = current;
     if (c == null) return;
     busy = true;
+    shown = c;
     await widget.onCode!(c);
     current = null;
     if (mounted) setState(() {});
     busy = false;
+  }
+
+  /// Okunan barkod + tanımlı ürün adı (turkuaz). Tanımsızsa kırmızı uyarı.
+  Widget productBlock() {
+    final code = (!auto ? current : null) ?? shown;
+    if (code == null) return const SizedBox.shrink();
+    final name = widget.lookup?.call(code);
+    if (name == null) {
+      return Column(children: [
+        const Text('TANIMSIZ BARKOD OKUTTUNUZ', textAlign: TextAlign.center, style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 20)),
+        Text(code, style: const TextStyle(color: Colors.redAccent, fontSize: 15)),
+      ]);
+    }
+    return Column(children: [
+      Text(code, style: const TextStyle(color: Colors.white70, fontSize: 15)),
+      Text(name, textAlign: TextAlign.center, style: const TextStyle(color: aqua, fontWeight: FontWeight.bold, fontSize: 20)),
+    ]);
   }
 
   @override
@@ -115,9 +138,9 @@ class _ScanPageState extends State<ScanPage> {
         ),
         Center(
           child: Container(
-            width: 260,
-            height: 160,
-            decoration: BoxDecoration(border: Border.all(color: const Color(0xFF00E5E5), width: 3), borderRadius: BorderRadius.circular(12)),
+            width: 230,
+            height: 135,
+            decoration: BoxDecoration(border: Border.all(color: aqua, width: 3), borderRadius: BorderRadius.circular(12)),
           ),
         ),
         if (counting)
@@ -134,7 +157,7 @@ class _ScanPageState extends State<ScanPage> {
                   Row(children: [
                     Expanded(
                         child: Text(auto ? 'Otomatik Okutma Açık' : 'Otomatik Okutma Kapalı',
-                            style: TextStyle(color: auto ? const Color(0xFF00E5E5) : Colors.white70, fontWeight: FontWeight.bold, fontSize: 16))),
+                            style: TextStyle(color: auto ? aqua : Colors.white70, fontWeight: FontWeight.bold, fontSize: 16))),
                     Switch(
                         value: auto,
                         onChanged: (v) {
@@ -145,11 +168,13 @@ class _ScanPageState extends State<ScanPage> {
                           prefs.setBool('auto', v);
                         }),
                   ]),
-                  if (widget.feedback != null) Text(widget.feedback!(), style: const TextStyle(color: Colors.white, fontSize: 15)),
+                  if (widget.feedback != null) Text(widget.feedback!(), style: const TextStyle(color: Colors.white, fontSize: 14)),
+                  const SizedBox(height: 6),
+                  productBlock(),
                   if (!auto) ...[
                     const SizedBox(height: 6),
-                    Text(current == null ? 'Barkodu kameraya gösterin' : 'Okunan: $current', style: const TextStyle(color: Color(0xFF00E5E5), fontSize: 16)),
-                    const SizedBox(height: 8),
+                    if (current == null) const Text('Barkodu kameraya gösterin', style: TextStyle(color: aqua, fontSize: 15)),
+                    const SizedBox(height: 6),
                     FloatingActionButton.large(
                       backgroundColor: current == null ? Colors.grey : teal,
                       foregroundColor: Colors.white,

@@ -69,6 +69,17 @@ class _SettingsPageState extends State<SettingsPage> {
               setState(() {});
             }),
         const Divider(height: 1),
+        SwitchListTile(
+          secondary: const Icon(Icons.volume_up, color: teal),
+          title: const Text('Ses'),
+          subtitle: const Text('Okutmada onay sesi, tanımsız barkodda hata sesi'),
+          value: prefs.getBool('sound') ?? true,
+          onChanged: (v) async {
+            await prefs.setBool('sound', v);
+            setState(() {});
+          },
+        ),
+        const Divider(height: 1),
         Padding(padding: const EdgeInsets.all(16), child: Text('$appName  •  Cihaz: $device', style: const TextStyle(color: Colors.black54))),
       ]),
     );

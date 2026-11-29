@@ -10,15 +10,35 @@ const spName = 'dbo.sp_SayimUrunVerisi';
 
 const spScript = r'''
 -- =====================================================
--- SAYIM UYGULAMASI - URUN VERISI STORED PROCEDURE
+-- FASTCOUNT - URUN VERISI STORED PROCEDURE
 -- Nebim V3 veritabaninda BIR KEZ calistirin.
 -- Sonra veriyi almak icin:  EXEC dbo.sp_SayimUrunVerisi
+-- Her satir bir urun varyantidir (urun + renk + beden).
+-- Varyanta bagli en fazla 4 barkod Barkod1..Barkod4 kolonlarinda gelir.
+-- Bir barkod yalnizca tek satirda bulunur (prItemBarcode.Barcode tektir).
 -- =====================================================
 CREATE OR ALTER PROCEDURE dbo.sp_SayimUrunVerisi
 AS
 BEGIN
     SET NOCOUNT ON;
 
+    ;WITH AllInnerLines AS (
+        -- varyant basina barkodlari sirala (barkod tipine gore, sonra barkoda gore)
+        SELECT  b.ItemTypeCode, b.ItemCode, b.ColorCode, b.ItemDim1Code, b.ItemDim2Code, b.ItemDim3Code, b.Barcode,
+                ROW_NUMBER() OVER (PARTITION BY b.ItemTypeCode, b.ItemCode, b.ColorCode, b.ItemDim1Code, b.ItemDim2Code, b.ItemDim3Code
+                                   ORDER BY b.BarcodeTypeCode, b.Barcode) AS rn
+        FROM prItemBarcode b
+    ),
+    Bc AS (
+        SELECT  ItemTypeCode, ItemCode, ColorCode, ItemDim1Code, ItemDim2Code, ItemDim3Code,
+                MAX(CASE WHEN rn = 1 THEN Barcode END) AS Barkod1,
+                MAX(CASE WHEN rn = 2 THEN Barcode END) AS Barkod2,
+                MAX(CASE WHEN rn = 3 THEN Barcode END) AS Barkod3,
+                MAX(CASE WHEN rn = 4 THEN Barcode END) AS Barkod4
+        FROM AllInnerLines
+        WHERE rn <= 4
+        GROUP BY ItemTypeCode, ItemCode, ColorCode, ItemDim1Code, ItemDim2Code, ItemDim3Code
+    )
     SELECT
         i.ItemCode                          AS UrunKodu,
         d.ItemDescription                   AS UrunAdi,
@@ -28,17 +48,17 @@ BEGIN
         p2.AttributeCode AS Ozellik2Kod, a2.AttributeDescription AS Ozellik2Ad,
         p3.AttributeCode AS Ozellik3Kod, a3.AttributeDescription AS Ozellik3Ad,
         p4.AttributeCode AS Ozellik4Kod, a4.AttributeDescription AS Ozellik4Ad,
-        b.Barcode                           AS Barkod
+        bc.Barkod1, bc.Barkod2, bc.Barkod3, bc.Barkod4
     FROM cdItem i
     JOIN cdItemDesc d
          ON d.ItemTypeCode = i.ItemTypeCode AND d.ItemCode = i.ItemCode AND d.LangCode = 'TR'
     JOIN prItemVariant v
          ON v.ItemTypeCode = i.ItemTypeCode AND v.ItemCode = i.ItemCode
-    JOIN prItemBarcode b
-         ON b.ItemTypeCode = v.ItemTypeCode AND b.ItemCode = v.ItemCode
-        AND b.ColorCode = v.ColorCode
-        AND b.ItemDim1Code = v.ItemDim1Code AND b.ItemDim2Code = v.ItemDim2Code
-        AND b.ItemDim3Code = v.ItemDim3Code
+    JOIN Bc bc
+         ON bc.ItemTypeCode = v.ItemTypeCode AND bc.ItemCode = v.ItemCode
+        AND bc.ColorCode = v.ColorCode
+        AND bc.ItemDim1Code = v.ItemDim1Code AND bc.ItemDim2Code = v.ItemDim2Code
+        AND bc.ItemDim3Code = v.ItemDim3Code
     LEFT JOIN prItemAttribute p1 ON p1.ItemTypeCode = i.ItemTypeCode AND p1.ItemCode = i.ItemCode AND p1.AttributeTypeCode = 1
     LEFT JOIN ItemAttribute('TR') a1 ON a1.ItemTypeCode = p1.ItemTypeCode AND a1.AttributeTypeCode = p1.AttributeTypeCode AND a1.AttributeCode = p1.AttributeCode
     LEFT JOIN prItemAttribute p2 ON p2.ItemTypeCode = i.ItemTypeCode AND p2.ItemCode = i.ItemCode AND p2.AttributeTypeCode = 2
@@ -171,7 +191,7 @@ class _DataPageState extends State<DataPage> {
       byBarcode = await loadDataAsync();
       stopBusy();
       await info(update ? 'Güncelleme tamamlandı' : 'Yükleme tamamlandı',
-          'Dosyadaki geçerli satır: ${st[0]}\nEklenen: ${st[1]}\nGüncellenen: ${st[2]}\nTekrar eden barkod: ${st[3]}${update ? ' (son satır geçerli)' : ' (ilk satır geçerli)'}\nHatalı/boş barkodlu satır: ${st[4]}\n\nToplam barkod: ${st[5]}');
+          'Dosyadaki ürün satırı: ${st[0]}\nEklenen ürün: ${st[1]}\nGüncellenen ürün: ${st[2]}\nÇakışan / tekrar eden barkod (atlanan): ${st[3]}\nGeçersiz satır: ${st[4]}\n4\'ten fazla barkod (atlanan): ${st[5]}\n\nToplam ürün: ${st[6]}   •   Toplam barkod: ${st[7]}');
     } catch (e) {
       stopBusy();
       msg('Hata: $e');
@@ -225,10 +245,10 @@ class _DataPageState extends State<DataPage> {
                   label: const Text('Verileri Temizle'))),
           step(2, 'Verileri Yükle', 'Excel/CSV ile ilk yüklemeyi yapar. Daha önce veri yüklendiyse güncellemez. Bir barkod iki kez tanımlanamaz.',
               FilledButton.icon(onPressed: busy ? null : () => importData(false), icon: const Icon(Icons.table_chart), label: const Text('Verileri Yükle'))),
-          step(3, 'Verileri Güncelle', 'Var olan ürün bilgilerini günceller, dosyadaki yeni barkodları ekler. Bir barkod asla iki satırda bulunmaz.',
+          step(3, 'Verileri Güncelle', 'Var olan ürün bilgilerini ve barkodlarını dosyadaki gibi günceller, yeni ürünleri ekler. Bir barkod asla iki satırda bulunmaz.',
               FilledButton.tonalIcon(onPressed: busy ? null : () => importData(true), icon: const Icon(Icons.sync), label: const Text('Verileri Güncelle'))),
           const SizedBox(height: 8),
-          const Text('Dosya ilk satırı başlık olmalı; kolonlar sırayla: UrunKodu, UrunAdi, Renk, Beden, Ozellik1Kod … Ozellik4Ad, Barkod.',
+          const Text('Dosya ilk satırı başlık olmalı. Kolonlar: UrunKodu, UrunAdi, Renk, Beden, Ozellik1Kod, Ozellik1Ad … Ozellik4Ad, Barkod1, Barkod2, Barkod3, Barkod4. Her satır bir ürün varyantıdır, en fazla 4 barkod. Bir barkod iki satırda bulunamaz. Eski tek 'Barkod' kolonlu dosyalar da okunur.',
               style: TextStyle(fontSize: 12, color: Colors.black54)),
         ]),
         if (busy)
