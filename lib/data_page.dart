@@ -248,7 +248,7 @@ class _DataPageState extends State<DataPage> {
           step(3, 'Verileri Güncelle', 'Var olan ürün bilgilerini ve barkodlarını dosyadaki gibi günceller, yeni ürünleri ekler. Bir barkod asla iki satırda bulunmaz.',
               FilledButton.tonalIcon(onPressed: busy ? null : () => importData(true), icon: const Icon(Icons.sync), label: const Text('Verileri Güncelle'))),
           const SizedBox(height: 8),
-          const Text('Dosya ilk satırı başlık olmalı. Kolonlar: UrunKodu, UrunAdi, Renk, Beden, Ozellik1Kod, Ozellik1Ad … Ozellik4Ad, Barkod1, Barkod2, Barkod3, Barkod4. Her satır bir ürün varyantıdır, en fazla 4 barkod. Bir barkod iki satırda bulunamaz. Eski tek 'Barkod' kolonlu dosyalar da okunur.',
+          const Text('Dosya ilk satırı başlık olmalı. Kolonlar: UrunKodu, UrunAdi, Renk, Beden, Ozellik1Kod, Ozellik1Ad … Ozellik4Ad, Barkod1, Barkod2, Barkod3, Barkod4. Her satır bir ürün varyantıdır, en fazla 4 barkod. Bir barkod iki satırda bulunamaz. Eski tek Barkod kolonlu dosyalar da okunur.',
               style: TextStyle(fontSize: 12, color: Colors.black54)),
         ]),
         if (busy)
