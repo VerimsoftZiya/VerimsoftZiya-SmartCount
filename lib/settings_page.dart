@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'main.dart';
+import 'version.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -80,7 +81,22 @@ class _SettingsPageState extends State<SettingsPage> {
           },
         ),
         const Divider(height: 1),
-        Padding(padding: const EdgeInsets.all(16), child: Text('$appName  •  Cihaz: $device', style: const TextStyle(color: Colors.black54))),
+        Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 2),
+            child: Text('Versiyon $appVersion', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: tealDark))),
+        Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text('$appName  •  Cihaz: $device', style: const TextStyle(color: Colors.black54))),
+        const Divider(height: 1),
+        const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 4), child: Text('Versiyon Geçmişi', style: TextStyle(fontWeight: FontWeight.bold))),
+        for (final c in changelog)
+          ExpansionTile(
+            initiallyExpanded: c.version == appVersion,
+            title: Text('${c.version}  •  ${c.date}'),
+            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            children: [for (final i in c.items) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('• $i'))],
+          ),
       ]),
     );
   }

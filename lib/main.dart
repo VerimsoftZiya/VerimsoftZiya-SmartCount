@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:csv/csv.dart';
 import 'package:excel/excel.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
@@ -12,6 +14,7 @@ import 'data_page.dart';
 import 'saved_page.dart';
 import 'scan_page.dart';
 import 'settings_page.dart';
+import 'version.dart';
 
 const appName = 'Smart & Fast Count';
 const teal = Color(0xFF00A6A6);
@@ -391,6 +394,7 @@ class _HomeState extends State<Home> {
                 ),
               ),
               const Spacer(),
+              Text('Versiyon $appVersion', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
             ]),
           ),
         ),
@@ -661,7 +665,7 @@ class _CountPageState extends State<CountPage> {
             ));
     if (ok != true) return;
     final path = await exportExcel();
-    if (path.isEmpty) return snack('Excel yazılamadı, sayım silinmedi!');
+    if (path.isEmpty) return snack('Excel kaydedilmedi (iptal edildi veya yazılamadı), sayım silinmedi');
     await saveRecord(path);
     lines.clear();
     loc = '';
@@ -673,7 +677,7 @@ class _CountPageState extends State<CountPage> {
   Future<void> saveRecord(String xlsx) async {
     final d = Directory('${(await getApplicationDocumentsDirectory()).path}/sayimlar');
     await d.create(recursive: true);
-    final base = xlsx.split('/').last.replaceAll('.xlsx', '');
+    final base = 'kayit_${DateTime.now().millisecondsSinceEpoch}';
     final rec = {
       'ts': DateTime.now().toIso8601String(),
       'xlsx': xlsx,
@@ -725,16 +729,18 @@ class _CountPageState extends State<CountPage> {
     final n = DateTime.now();
     String p(int v) => v.toString().padLeft(2, '0');
     final name = 'Sayim_${dep.isEmpty ? 'X' : dep}_${n.year}${p(n.month)}${p(n.day)}_${p(n.hour)}${p(n.minute)}${p(n.second)}.xlsx';
-    final bytes = x.encode()!;
-    for (final dir in ['/storage/emulated/0/Download', (await getExternalStorageDirectory())?.path, (await getApplicationDocumentsDirectory()).path]) {
-      if (dir == null) continue;
-      try {
-        final f = File('$dir/$name');
-        await f.writeAsBytes(bytes);
-        return f.path;
-      } catch (_) {}
+    final bytes = Uint8List.fromList(x.encode()!);
+    try {
+      final picked = await FilePicker.platform.saveFile(
+          dialogTitle: 'Excel dosyasını nereye kaydedeceksiniz?',
+          fileName: name,
+          bytes: bytes,
+          type: FileType.custom,
+          allowedExtensions: ['xlsx']);
+      return picked ?? '';
+    } catch (_) {
+      return '';
     }
-    return '';
   }
 
   @override

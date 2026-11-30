@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
@@ -126,8 +127,17 @@ class _DataPageState extends State<DataPage> {
   }
 
   Future<void> downloadSp() async {
-    final p = await saveFile('sp_SayimUrunVerisi.txt', [0xEF, 0xBB, 0xBF, ...utf8.encode(spScript)]);
-    msg(p.isEmpty ? 'Dosya yazılamadı' : 'Kaydedildi: $p\nBilgisayara kopyalayıp SSMS ile açın.');
+    try {
+      final p = await FilePicker.platform.saveFile(
+          dialogTitle: 'SP dosyasını nereye kaydedeceksiniz?',
+          fileName: 'sp_SayimUrunVerisi.txt',
+          bytes: Uint8List.fromList([0xEF, 0xBB, 0xBF, ...utf8.encode(spScript)]),
+          type: FileType.custom,
+          allowedExtensions: ['txt']);
+      msg(p == null ? 'Kaydetme iptal edildi' : 'Kaydedildi: $p\nBilgisayara kopyalayıp SSMS ile açın.');
+    } catch (e) {
+      msg('Dosya yazılamadı: $e');
+    }
   }
 
   // 1) Verileri Temizle
