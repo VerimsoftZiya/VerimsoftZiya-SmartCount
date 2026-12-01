@@ -1,6 +1,6 @@
 /// Uygulama versiyonu. Her revizyonda artırılır ve aşağıdaki listeye yeni bir kayıt eklenir.
-/// Biçim: YYAA.NN  (örn. 2611.04 = 2026 Kasım, o aydaki 4. versiyon)
-const appVersion = '2611.04';
+/// Biçim: YYAA.NN  (örn. 2611.05 = 2026 Kasım, o aydaki 5. versiyon)
+const appVersion = '2611.05';
 
 class ChangeEntry {
   final String version;
@@ -11,6 +11,14 @@ class ChangeEntry {
 
 /// En yeni versiyon en üstte.
 const changelog = <ChangeEntry>[
+  ChangeEntry('2611.05', '30.11.2026', [
+    'Excel çıktısı sabit şablona geçirildi (44 kolonlu "Excel" sayfası, başlıklar değişmez).',
+    'Barcode = okutulan barkod, ItemTypeCode = 1, ItemCode = ürün kodu, ColorCode = renk, ItemDim1Code = beden, Qty1 = miktar, UnitOfMeasureCode = AD.',
+    'LineDescription = Lokasyon - Cihaz adı - Kullanıcı adı. Ürün adı, özellikler ve depo ITAtt01-ITAtt10 (Y kolonundan itibaren) kolonlarına yazılıyor.',
+    'Kamera ekranında alt panel kamera görüntüsünün üstünden kaldırıldı, okutulan barkod ve ürün adı büyük yazıyla görünüyor.',
+    'Tanımsız barkodda hata sesi aynı kalarak "Devam etmek istiyor musunuz?" penceresi (Evet/Hayır) eklendi. Hayır: barkod sayımdan çıkarılır ve sayım listesine dönülür.',
+    'Versiyon geçmişi Ayarlar ekranında ayrı bir pencerede (kaydırmalı) gösteriliyor.',
+  ]),
   ChangeEntry('2611.04', '30.11.2026', [
     'Sayım Excel\'e kaydedilirken kaydedilecek yer ve dosya adı kullanıcıya soruluyor.',
     'SP script dosyası (.txt) kaydedilirken kaydedilecek yer kullanıcıya soruluyor.',

@@ -5,7 +5,7 @@ import 'main.dart';
 
 const aqua = Color(0xFF2DE0E0);
 
-/// Kamerayla barkod okur.
+/// Kamerayla barkod okur. Kamera görüntüsü üstte, bilgi paneli altta (kamerayı örtmez).
 /// onCode == null : tek okuma, ilk barkodu döndürüp kapanır (lokasyon için)
 /// onCode != null : ürün okutma. Otomatik açıkken kameranın gördüğü her barkod sayılır,
 ///                  kapalıyken her barkod için ortadaki +/- düğmesine basılır.
@@ -85,33 +85,30 @@ class _ScanPageState extends State<ScanPage> {
     busy = false;
   }
 
-  /// Okunan barkod + tanımlı ürün adı (turkuaz). Tanımsızsa kırmızı uyarı.
+  /// Okunan barkod (büyük) + tanımlı ürün adı (turkuaz). Tanımsızsa kırmızı uyarı.
   Widget productBlock() {
     final code = (!auto ? current : null) ?? shown;
-    if (code == null) return const SizedBox.shrink();
+    if (code == null) {
+      return const Text('Barkodu çerçevenin içine alın', style: TextStyle(color: Colors.white54, fontSize: 15));
+    }
     final name = widget.lookup?.call(code);
+    final live = !auto && current != null;
+    final label = live ? 'Okunan barkod' : 'Son okutulan barkod';
     if (name == null) {
       return Column(children: [
-        const Text('TANIMSIZ BARKOD OKUTTUNUZ', textAlign: TextAlign.center, style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 20)),
-        Text(code, style: const TextStyle(color: Colors.redAccent, fontSize: 15)),
+        Text(label, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+        Text(code, textAlign: TextAlign.center, style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 24)),
+        const Text('TANIMSIZ BARKOD OKUTTUNUZ', textAlign: TextAlign.center, style: TextStyle(color: Colors.redAccent, fontWeight: FontWeight.bold, fontSize: 18)),
       ]);
     }
     return Column(children: [
-      Text(code, style: const TextStyle(color: Colors.white70, fontSize: 15)),
-      Text(name, textAlign: TextAlign.center, style: const TextStyle(color: aqua, fontWeight: FontWeight.bold, fontSize: 20)),
+      Text(label, style: const TextStyle(color: Colors.white54, fontSize: 12)),
+      Text(code, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 24)),
+      Text(name, textAlign: TextAlign.center, style: const TextStyle(color: aqua, fontWeight: FontWeight.bold, fontSize: 19)),
     ]);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final counting = widget.onCode != null;
-    final add = widget.isAdd?.call() ?? true;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title, style: const TextStyle(fontSize: 16)),
-        actions: [IconButton(icon: const Icon(Icons.flash_on), onPressed: () => ctrl.toggleTorch())],
-      ),
-      body: Stack(children: [
+  Widget camera() => Stack(children: [
         MobileScanner(
           controller: ctrl,
           onDetect: onDetect,
@@ -143,48 +140,60 @@ class _ScanPageState extends State<ScanPage> {
             decoration: BoxDecoration(border: Border.all(color: aqua, width: 3), borderRadius: BorderRadius.circular(12)),
           ),
         ),
-        if (counting)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: Container(
-              color: Colors.black87,
-              padding: const EdgeInsets.all(12),
-              child: SafeArea(
-                top: false,
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Row(children: [
-                    Expanded(
-                        child: Text(auto ? 'Otomatik Okutma Açık' : 'Otomatik Okutma Kapalı',
-                            style: TextStyle(color: auto ? aqua : Colors.white70, fontWeight: FontWeight.bold, fontSize: 16))),
-                    Switch(
-                        value: auto,
-                        onChanged: (v) {
-                          setState(() {
-                            auto = v;
-                            current = null;
-                          });
-                          prefs.setBool('auto', v);
-                        }),
-                  ]),
-                  if (widget.feedback != null) Text(widget.feedback!(), style: const TextStyle(color: Colors.white, fontSize: 14)),
-                  const SizedBox(height: 6),
-                  productBlock(),
-                  if (!auto) ...[
-                    const SizedBox(height: 6),
-                    if (current == null) const Text('Barkodu kameraya gösterin', style: TextStyle(color: aqua, fontSize: 15)),
-                    const SizedBox(height: 6),
-                    FloatingActionButton.large(
-                      backgroundColor: current == null ? Colors.grey : teal,
-                      foregroundColor: Colors.white,
-                      onPressed: current == null ? null : press,
-                      child: Icon(add ? Icons.add : Icons.remove, size: 48),
-                    ),
-                  ],
-                ]),
+      ]);
+
+  Widget panel(bool add) => Container(
+        color: Colors.black87,
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        child: SafeArea(
+          top: false,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(children: [
+              Expanded(
+                  child: Text(auto ? 'Otomatik Okutma Açık' : 'Otomatik Okutma Kapalı',
+                      style: TextStyle(color: auto ? aqua : Colors.white70, fontWeight: FontWeight.bold, fontSize: 16))),
+              Switch(
+                  value: auto,
+                  onChanged: (v) {
+                    setState(() {
+                      auto = v;
+                      current = null;
+                    });
+                    prefs.setBool('auto', v);
+                  }),
+            ]),
+            if (widget.feedback != null) Text(widget.feedback!(), textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 14)),
+            const SizedBox(height: 8),
+            productBlock(),
+            if (!auto) ...[
+              const SizedBox(height: 10),
+              FloatingActionButton.large(
+                backgroundColor: current == null ? Colors.grey : teal,
+                foregroundColor: Colors.white,
+                onPressed: current == null ? null : press,
+                child: Icon(add ? Icons.add : Icons.remove, size: 48),
               ),
-            ),
+            ],
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final counting = widget.onCode != null;
+    final add = widget.isAdd?.call() ?? true;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.title, style: const TextStyle(fontSize: 16)),
+        actions: [IconButton(icon: const Icon(Icons.flash_on), onPressed: () => ctrl.toggleTorch())],
+      ),
+      body: Column(children: [
+        Expanded(child: camera()),
+        if (counting)
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.55),
+            child: SingleChildScrollView(child: panel(add)),
           ),
       ]),
     );

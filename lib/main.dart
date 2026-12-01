@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'data_page.dart';
+import 'excel_format.dart';
 import 'saved_page.dart';
 import 'scan_page.dart';
 import 'settings_page.dart';
@@ -506,39 +507,43 @@ class _CountPageState extends State<CountPage> {
       final known = lines.any((l) => l.bc == bc && l.undef);
       final l = L(bc, dep, loc, 1, !byBarcode.containsKey(bc));
       lines.insert(0, l);
-      fb = each ? '$bc  →  +1  (${lines.where((x) => x.bc == bc).length} satır)' : '$bc  →  1 adet';
+      fb = each ? 'Sayım: +1  (${lines.where((x) => x.bc == bc).length} satır)' : 'Sayım: 1 adet';
       await save();
       setState(() {});
       beep(!l.undef);
-      if (l.undef && !known && !cam) {
-        await showDialog(
+      if (l.undef && !known) {
+        final goOn = await showDialog<bool>(
             context: context,
             barrierDismissible: false,
             builder: (_) => AlertDialog(
-                  title: const Text('Uyarı'),
-                  content: Text('Tanımsız barkod okuttunuz:\n$bc'),
+                  title: const Text('Tanımsız Barkod'),
+                  content: Text('Tanımsız barkod okuttunuz:\n$bc\n\nDevam etmek istiyor musunuz?'),
                   actions: [
-                    TextButton(
-                        onPressed: () {
-                          lines.remove(l);
-                          Navigator.pop(context);
-                        },
-                        child: const Text('Çıkar')),
-                    FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Devam')),
+                    TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Hayır')),
+                    FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Evet')),
                   ],
                 ));
+        if (goOn != true) {
+          // Hayır: barkod sayımdan çıkarılır, sayım listesine dönülür
+          lines.remove(l);
+          fb = '';
+          await save();
+          setState(() {});
+          if (cam && mounted) Navigator.of(context).pop();
+          return;
+        }
       }
     } else if (i < 0) {
       return snack('Bu barkod için satır yok');
     } else if (each) {
       lines.removeAt(i);
-      fb = '$bc  →  -1';
+      fb = 'Sayım: -1';
       beep(true);
     } else {
       final n = lines[i].q + (add ? 1 : -1);
       if (n < 0) return snack('Miktar 0\'ın altına inemez');
       lines[i].q = n;
-      fb = '$bc  →  $n adet';
+      fb = 'Sayım: $n adet';
       beep(!lines[i].undef);
     }
     HapticFeedback.lightImpact();
@@ -692,43 +697,49 @@ class _CountPageState extends State<CountPage> {
     await File('${d.path}/$base.json').writeAsString(jsonEncode(rec));
   }
 
+  /// Sayım çıktısı: sabit 44 kolonlu Excel şablonu (excel_format.dart). Başlıklar asla değişmez.
+  /// Her satır bir okutma satırıdır (barkod + depo + lokasyon). Miktarı 0 olan satırlar yazılmaz.
   Future<String> exportExcel() async {
     final x = Excel.createExcel();
-    x.rename('Sheet1', 'Sayim');
-    final sh = x['Sayim'];
-    sh.appendRow(([
-      'Ürün Kodu', 'Ürün Adı', 'Renk', 'Beden',
-      'Özellik 1 Kodu', 'Özellik 1 Adı', 'Özellik 2 Kodu', 'Özellik 2 Adı',
-      'Özellik 3 Kodu', 'Özellik 3 Adı', 'Özellik 4 Kodu', 'Özellik 4 Adı',
-      'Barkod 1', 'Barkod 2', 'Barkod 3', 'Miktar', 'Lokasyon', 'Depo', 'Kullanıcı Adı', 'Cihaz Adı'
-    ]).map((e) => TextCellValue(e)).toList());
-    final agg = <String, List>{};
-    final undef = <L>[];
-    for (final l in lines) {
-      final v = byBarcode[l.bc];
-      if (l.undef || v == null) {
-        undef.add(l);
-        continue;
-      }
-      final k = '${v.code}|${v.color}|${v.size}|${l.dep}|${l.loc}';
-      agg.putIfAbsent(k, () => [v, l.dep, l.loc, 0])[3] += l.q;
-    }
-    CellValue cv(c) => c is int ? IntCellValue(c) : TextCellValue('$c');
-    for (final e in agg.values) {
-      final V v = e[0];
-      final b = [...v.bc, '', '', ''].sublist(0, 3);
-      sh.appendRow([v.code, v.name, v.color, v.size, ...v.a, ...b, e[3], e[2], e[1], user, device].map(cv).toList());
-    }
+    x.rename('Sheet1', excelSheetName);
+    final sh = x[excelSheetName];
+    final n = excelHeaders.length;
+    final gray = CellStyle(backgroundColorHex: ExcelColor.fromHexString('#D3D3D3'));
     final red = CellStyle(backgroundColorHex: ExcelColor.fromHexString('#FFC7CE'), fontColorHex: ExcelColor.fromHexString('#9C0006'));
-    for (final l in undef) {
-      sh.appendRow(['', '', '', '', '', '', '', '', '', '', '', '', l.bc, '', '', l.q, l.loc, l.dep, user, device].map(cv).toList());
-      for (var c = 0; c < 20; c++) {
-        sh.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: sh.maxRows - 1)).cellStyle = red;
+    sh.appendRow(excelHeaders.map((e) => TextCellValue(e)).toList());
+    for (var c = 0; c < n; c++) {
+      sh.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: 0)).cellStyle = gray;
+    }
+    CellValue? cv(dynamic c) => (c == null || c == '') ? null : (c is int ? IntCellValue(c) : TextCellValue('$c'));
+    for (final l in lines.reversed) {
+      // okutma sırasıyla (en eski önce)
+      if (l.q <= 0) continue;
+      final v = l.undef ? null : byBarcode[l.bc];
+      final a = v?.a ?? List.filled(8, '');
+      final row = List<dynamic>.filled(n, null);
+      row[colBarcode] = l.bc;
+      row[colItemType] = 1;
+      row[colItemCode] = v?.code;
+      row[colColor] = v?.color;
+      row[colDim1] = v?.size;
+      row[colQty1] = l.q;
+      row[colLineDesc] = '${l.loc} - $device - $user';
+      row[colUnit] = 'AD';
+      // ITAtt01..ITAtt10 (Y kolonundan itibaren): ürün adı, özellik 1-4 (kod+ad), depo
+      final att = [v?.name, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], l.dep];
+      for (var i = 0; i < att.length; i++) {
+        row[colAtt01 + i] = att[i];
+      }
+      sh.appendRow(row.map(cv).toList());
+      if (v == null) {
+        for (var c = 0; c < n; c++) {
+          sh.cell(CellIndex.indexByColumnRow(columnIndex: c, rowIndex: sh.maxRows - 1)).cellStyle = red;
+        }
       }
     }
-    final n = DateTime.now();
+    final t = DateTime.now();
     String p(int v) => v.toString().padLeft(2, '0');
-    final name = 'Sayim_${dep.isEmpty ? 'X' : dep}_${n.year}${p(n.month)}${p(n.day)}_${p(n.hour)}${p(n.minute)}${p(n.second)}.xlsx';
+    final name = 'Sayim_${dep.isEmpty ? 'X' : dep}_${t.year}${p(t.month)}${p(t.day)}_${p(t.hour)}${p(t.minute)}${p(t.second)}.xlsx';
     final bytes = Uint8List.fromList(x.encode()!);
     try {
       final picked = await FilePicker.platform.saveFile(

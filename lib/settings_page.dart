@@ -52,6 +52,30 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> showHistory() async {
+    await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              title: const Text('Versiyon Geçmişi'),
+              contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+              content: SizedBox(
+                width: double.maxFinite,
+                height: 440,
+                child: ListView(children: [
+                  for (final c in changelog)
+                    ExpansionTile(
+                      initiallyExpanded: c.version == appVersion,
+                      title: Text('${c.version}  •  ${c.date}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                      childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                      children: [for (final i in c.items) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('• $i'))],
+                    ),
+                ]),
+              ),
+              actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Kapat'))],
+            ));
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -81,22 +105,17 @@ class _SettingsPageState extends State<SettingsPage> {
           },
         ),
         const Divider(height: 1),
-        Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 2),
-            child: Text('Versiyon $appVersion', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: tealDark))),
-        Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text('$appName  •  Cihaz: $device', style: const TextStyle(color: Colors.black54))),
+        ListTile(
+          leading: const Icon(Icons.history, color: teal),
+          title: Text('Versiyon $appVersion'),
+          subtitle: const Text('Versiyon geçmişini görmek için dokunun'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: showHistory,
+        ),
         const Divider(height: 1),
-        const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 4), child: Text('Versiyon Geçmişi', style: TextStyle(fontWeight: FontWeight.bold))),
-        for (final c in changelog)
-          ExpansionTile(
-            initiallyExpanded: c.version == appVersion,
-            title: Text('${c.version}  •  ${c.date}'),
-            childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            expandedCrossAxisAlignment: CrossAxisAlignment.start,
-            children: [for (final i in c.items) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('• $i'))],
-          ),
+        Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text('$appName  •  Cihaz: $device', style: const TextStyle(color: Colors.black54))),
       ]),
     );
   }
