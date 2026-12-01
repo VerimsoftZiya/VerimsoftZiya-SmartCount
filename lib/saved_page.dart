@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
+import 'excel_export.dart';
 import 'main.dart';
 
 Future<List<Map>> loadRecords() async {
@@ -43,6 +44,21 @@ Future<bool> deleteRecord(BuildContext context, Map r) async {
     if (await x.exists()) await x.delete();
   } catch (_) {}
   return true;
+}
+
+/// Kaydedilmiş sayımı mevcut Excel şablonunda, kullanıcının seçeceği yere kaydeder.
+Future<void> saveRecordExcel(BuildContext context, Map r) async {
+  final ordered = (r['lines'] as List).map((e) => L.fromJson(e as Map)).toList().reversed.toList(); // en eski önce
+  final bytes = buildExcelBytes(ordered, '${r['device']}', '${r['user']}');
+  final ts = DateTime.tryParse('${r['ts']}') ?? DateTime.now();
+  String p(int v) => v.toString().padLeft(2, '0');
+  final deps = '${r['deps']}'.replaceAll(', ', '-');
+  final name = 'Sayim_${deps.isEmpty ? 'X' : deps}_${ts.year}${p(ts.month)}${p(ts.day)}_${p(ts.hour)}${p(ts.minute)}${p(ts.second)}.xlsx';
+  final path = await pickAndSaveExcel(name, bytes);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(path.isEmpty ? 'Excel kaydedilmedi (iptal edildi veya yazılamadı)' : 'Excel kaydedildi: $path')));
 }
 
 class SavedPage extends StatefulWidget {
@@ -107,6 +123,11 @@ class SavedDetail extends StatelessWidget {
     final lines = r['lines'] as List;
     return Scaffold(
       appBar: AppBar(
+        leadingWidth: 104,
+        leading: Row(children: [
+          const BackButton(),
+          IconButton(icon: const Icon(Icons.save), tooltip: 'Kaydet', onPressed: () => saveRecordExcel(context, r)),
+        ]),
         title: Text(dateOf(r), style: const TextStyle(fontSize: 16)),
         actions: [
           IconButton(
