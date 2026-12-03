@@ -1,6 +1,6 @@
 /// Uygulama versiyonu. Her revizyonda artırılır ve aşağıdaki listeye yeni bir kayıt eklenir.
 /// Biçim: YYAA.NN  (örn. 2611.05 = 2026 Kasım, o aydaki 5. versiyon)
-const appVersion = '2611.05';
+const appVersion = '2611.06'';
 
 class ChangeEntry {
   final String version;
