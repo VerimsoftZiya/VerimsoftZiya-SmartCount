@@ -12,6 +12,10 @@ class ChangeEntry {
 /// En yeni versiyon en üstte.
 const changelog = <ChangeEntry>[
   ChangeEntry('2611.05', '30.11.2026', [
+   'Kaydedilen Sayımlar ekranında bir sayım açıldığında sol üstte Kaydet butonu eklendi.',
+    'Kaydet\'e basınca dosyanın nereye kaydedileceği soruluyor; sayım mevcut 44 kolonlu "Excel" şablonunda kaydediliyor.',
+    'Excel oluşturma kodu ortak dosyaya (excel_export.dart) taşındı; sayım ekranı ve kaydedilen sayımlar aynı şablonu kullanıyor.',
+
     'Excel çıktısı sabit şablona geçirildi (44 kolonlu "Excel" sayfası, başlıklar değişmez).',
     'Barcode = okutulan barkod, ItemTypeCode = 1, ItemCode = ürün kodu, ColorCode = renk, ItemDim1Code = beden, Qty1 = miktar, UnitOfMeasureCode = AD.',
     'LineDescription = Lokasyon - Cihaz adı - Kullanıcı adı. Ürün adı, özellikler ve depo ITAtt01-ITAtt10 (Y kolonundan itibaren) kolonlarına yazılıyor.',
