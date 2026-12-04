@@ -1,6 +1,6 @@
 /// Uygulama versiyonu. Her revizyonda artırılır ve aşağıdaki listeye yeni bir kayıt eklenir.
 /// Biçim: YYAA.NN  (örn. 2611.05 = 2026 Kasım, o aydaki 5. versiyon)
-const appVersion = '2611.06'';
+const appVersion = '2612.01';
 
 class ChangeEntry {
   final String version;
@@ -11,6 +11,9 @@ class ChangeEntry {
 
 /// En yeni versiyon en üstte.
 const changelog = <ChangeEntry>[
+  ChangeEntry('2612.01', '04.12.2026', [
+    'Derleme hatası düzeltildi: version.dart içindeki fazladan tırnak işareti kaldırıldı.',
+  ]),
   ChangeEntry('2611.05', '30.11.2026', [
    'Kaydedilen Sayımlar ekranında bir sayım açıldığında sol üstte Kaydet butonu eklendi.',
     'Kaydet\'e basınca dosyanın nereye kaydedileceği soruluyor; sayım mevcut 44 kolonlu "Excel" şablonunda kaydediliyor.',
